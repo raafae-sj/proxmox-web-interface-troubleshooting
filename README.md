@@ -536,3 +536,7 @@ The monitoring VM successfully connects to the Proxmox host using the standard G
 
 The remaining step is to connect the dedicated physical display and confirm the complete boot-to-monitor workflow end to end (power-on → TTY1 autologin → Glances client → live Proxmox host data on screen). Until that's been physically verified, this should be treated as software-verified rather than fully verified.
 
+
+## More case studies
+
+See [case-studies/additional-case-studies.md](case-studies/additional-case-studies.md) for TLS, API permission and host name resolution errors.
