@@ -2,6 +2,8 @@
 
 A real-world homelab troubleshooting case study involving Proxmox VE, Debian, networking, API authentication, Glances and systemd.
 
+> **Private values are placeholders.** Addresses, hostnames and hardware identifiers in this repository are replaced with placeholders: `<host-ip>` is the Proxmox host, `<vm-ip>` is the monitoring VM, `<vm-mac>` is the VM's network interface MAC address and `<host-name>` is the Proxmox host's hostname. The screenshots are redacted in the same way.
+
 ## Overview
 
 This project documents the investigation and configuration of a dedicated monitoring system for a Proxmox homelab.
@@ -21,6 +23,18 @@ The final setup uses the monitoring VM as a **Glances client**, connecting to a 
 
 ---
 
+## Repository contents
+
+| Path | What it contains |
+|---|---|
+| `README.md` | This write-up: the full investigation, configuration and verification |
+| `case-studies/additional-case-studies.md` | Three shorter cases from the same homelab: hostname resolution, TLS trust and API permissions |
+| `configuration/glances-server.service` | systemd unit for the Glances server on the Proxmox host |
+| `configuration/glances-monitor.service` | systemd unit for the Glances client on the monitoring VM (TTY1) |
+| `screenshots/` | Screenshots with IP addresses, hostnames and MAC addresses redacted |
+
+---
+
 ## Hardware & Environment
 
 ### Proxmox Host
@@ -29,7 +43,7 @@ The final setup uses the monitoring VM as a **Glances client**, connecting to a 
 * Intel Core i5-8500T
 * 8 GB RAM
 * Proxmox VE 7.0.2-6-pve
-* Proxmox host IP: `192.168.0.50`
+* Proxmox host IP: `<host-ip>`
 
 ### Monitoring VM
 
@@ -37,7 +51,7 @@ The final setup uses the monitoring VM as a **Glances client**, connecting to a 
 * Debian GNU/Linux 13 (Trixie)
 * 1 GB RAM
 * 16 GB virtual disk
-* VM IP: `192.168.0.142`
+* VM IP: `<vm-ip>`
 * Glances 4.3.1
 
 ### Virtual Networking
@@ -46,7 +60,7 @@ The monitoring VM uses a VirtIO network interface connected to the Proxmox `vmbr
 
 ```text
 Monitoring VM
-192.168.0.142
+<vm-ip>
       │
       ▼
 VirtIO network interface
@@ -56,7 +70,7 @@ Proxmox firewall bridge
       │
       ▼
 vmbr0
-192.168.0.50
+<host-ip>
 ```
 
 ---
@@ -83,7 +97,7 @@ vmbr0
                     ┌─────────────────────────┐
                     │       VM 100            │
                     │   Debian Monitor        │
-                    │   192.168.0.142         │
+                    │   <vm-ip>               │
                     │                         │
                     │   Glances Client        │
                     └────────────┬────────────┘
@@ -93,7 +107,7 @@ vmbr0
                                  ▼
                     ┌─────────────────────────┐
                     │     Proxmox Host        │
-                    │   192.168.0.50           │
+                    │   <host-ip>             │
                     │                         │
                     │   Glances Server        │
                     └─────────────────────────┘
@@ -206,7 +220,7 @@ qm config 100
 Its virtual network interface was:
 
 ```text
-net0: virtio=BC:24:11:E0:D4:C1,bridge=vmbr0,firewall=1
+net0: virtio=<vm-mac>,bridge=vmbr0,firewall=1
 ```
 
 The Proxmox host was then checked to verify that the virtual network interface was actually attached to the bridge.
@@ -215,7 +229,7 @@ The Proxmox host was then checked to verify that the virtual network interface w
 bridge fdb show br vmbr0
 ```
 
-The VM's MAC address was present on the expected bridge interface.
+The VM's MAC address (shown as `<vm-mac>` above) was present on the expected bridge interface.
 
 The VM was then accessed directly and its network configuration confirmed:
 
@@ -226,7 +240,7 @@ ip -4 addr
 Result:
 
 ```text
-192.168.0.142/24
+<vm-ip>/24
 ```
 
 Connectivity between the VM and Proxmox host was therefore confirmed.
@@ -338,7 +352,7 @@ The VM was then used purely as a Glances client.
 Running:
 
 ```bash
-glances -c 192.168.0.50
+glances -c <host-ip>
 ```
 
 successfully connected to the Proxmox host.
@@ -346,7 +360,7 @@ successfully connected to the Proxmox host.
 The standard Glances interface displayed:
 
 ```text
-Connected to proxmox
+Connected to <host-name>
 ```
 
 The displayed statistics, collected by the Glances server on the Proxmox host and rendered by the client on the monitoring VM, included:
@@ -378,7 +392,7 @@ Wants=network-online.target
 [Service]
 User=monitor
 Environment=TERM=xterm-256color
-ExecStart=/usr/bin/glances -c 192.168.0.50
+ExecStart=/usr/bin/glances -c <host-ip>
 Restart=always
 RestartSec=5
 TTYPath=/dev/tty1
@@ -480,7 +494,7 @@ systemctl is-enabled glances-monitor.service getty@tty1
 The VM was configured with:
 
 ```text
-192.168.0.142
+<vm-ip>
 ```
 
 and the monitoring service was active and enabled.
@@ -490,10 +504,25 @@ and the monitoring service was active and enabled.
 The client successfully displayed:
 
 ```text
-Connected to proxmox
+Connected to <host-name>
 ```
 
 along with the Proxmox host's system statistics and running virtual machines.
+
+---
+
+# Security notes
+
+The Glances server is bound to `0.0.0.0:61209`, which makes it reachable from every network the Proxmox host is on. Glances has no access control out of the box unless a password is configured (Glances 4 can store a password hash set with `glances --set-password` in `glances.conf`), so the port should only be reachable from the monitoring VM.
+
+What I would tighten next:
+
+* Bind the Glances server to the host's LAN address (`-B <host-ip>`) rather than `0.0.0.0`, so it is not reachable on other interfaces.
+* Allow TCP port 61209 only from `<vm-ip>` in the Proxmox firewall (or `ufw`/`nftables` on the host).
+* Set a Glances password and pass it from the client, so a device that reaches the port still cannot read the host's statistics.
+* Keep the Proxmox API token used during the investigation read-only (`PVEAuditor`), as described in the [additional case studies](case-studies/additional-case-studies.md).
+
+These are recommendations and were not part of the verified configuration described above.
 
 ---
 
@@ -528,3 +557,8 @@ This troubleshooting process reinforced several useful Linux and infrastructure 
 
 ---
 
+---
+
+# Licence
+
+MIT. See [LICENSE](LICENSE).
