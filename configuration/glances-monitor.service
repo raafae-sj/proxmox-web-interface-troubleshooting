@@ -1,12 +1,12 @@
 [Unit]
 Description=Proxmox Glances Monitor
-After=[getty@tty1.service](mailto:getty@tty1.service) network-online.target
+After=getty@tty1.service network-online.target
 Wants=network-online.target
 
 [Service]
 User=monitor
 Environment=TERM=xterm-256color
-ExecStart=/usr/bin/glances -c 192.168.0.50
+ExecStart=/usr/bin/glances -c <host-ip>
 Restart=always
 RestartSec=5
 TTYPath=/dev/tty1
